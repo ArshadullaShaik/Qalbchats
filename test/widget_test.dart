@@ -41,6 +41,23 @@ void main() {
     );
   });
 
+  testWidgets('compact conversation has audio and a working back button', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.reset);
+    await open(tester, () async => true);
+    await tester.tap(find.text('Mira'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Play sample'), findsOneWidget);
+    expect(find.text('0:08'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Thread), findsNothing);
+    expect(find.text('Dev'), findsOneWidget);
+  });
+
   testWidgets('landscape composer stays above the keyboard', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(740, 360);

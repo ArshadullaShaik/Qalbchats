@@ -1,6 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 
+import 'melody.dart';
+
+const violet = Color(0xff655edc);
+const paper = Color(0xfff6f6f8);
+const ink = Color(0xff22212b);
+const muted = Color(0xff686778);
+
+class Message {
+  const Message.sent(this.text) : time = null, audio = false;
+  const Message.received(this.text, this.time) : audio = false;
+  const Message.melody() : text = 'Audio · 0:08', time = null, audio = true;
+  final String text;
+  final String? time;
+  final bool audio;
+}
+
 void main() => runApp(
   Qalb(
     authenticate: () => LocalAuthentication().authenticate(
@@ -25,9 +41,21 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
   int generation = 0;
   String? contact;
   final chats = {
-    'Mira': ['Are we still on for Saturday?', 'Yes, see you at the library!'],
-    'Dev': ['I finished the puzzle!'],
-    'Aadi': ['The photos turned out great.'],
+    'Mira': [
+      const Message.sent('Can you help me pick a song for the road trip?'),
+      const Message.received(
+        'Of course! What kind of mood are we going for? I’m thinking something mellow.',
+        '11:28 am',
+      ),
+      const Message.melody(),
+      const Message.received(
+        'I love the piano in this one. Should I add it to our playlist?',
+        '11:29 am',
+      ),
+      const Message.sent('Yes, please!'),
+    ],
+    'Dev': [const Message.received('I finished the puzzle!', '10:42 am')],
+    'Aadi': [const Message.received('The photos turned out great.', '9:16 am')],
   };
 
   @override
@@ -94,8 +122,31 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
     debugShowCheckedModeBanner: false,
     title: 'Qalb Chats',
     theme: ThemeData(
-      colorSchemeSeed: const Color(0xff00675d),
-      scaffoldBackgroundColor: const Color(0xfff6faf8),
+      fontFamily: 'Poppins',
+      colorScheme: ColorScheme.fromSeed(seedColor: violet)
+          .copyWith(primary: violet, surface: paper, onSurface: ink),
+      scaffoldBackgroundColor: paper,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: paper,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        titleTextStyle: TextStyle(
+          fontFamily: 'Poppins',
+          fontWeight: FontWeight.w500,
+          color: ink,
+          fontSize: 23,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(210, 56),
+          textStyle: const TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
     ),
     home: access != _Access.unlocked
         ? Scaffold(
@@ -106,16 +157,21 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const CircleAvatar(
-                        radius: 42,
-                        child: Icon(Icons.lock_outline_rounded, size: 40),
+                      const _Orb(
+                        size: 88,
+                        child: Icon(
+                          Icons.lock_outline_rounded,
+                          color: Colors.white,
+                          size: 38,
+                        ),
                       ),
                       const SizedBox(height: 24),
                       const Text(
                         'Qalb Chats',
                         style: TextStyle(
                           fontSize: 32,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -1,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -123,6 +179,7 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                         access == _Access.failed
                             ? 'Couldn’t unlock. Check your device lock and try again.'
                             : 'Chats are locked.',
+                        style: const TextStyle(color: muted, fontSize: 15),
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 28),
@@ -150,123 +207,332 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
       },
       child: Scaffold(
         appBar: AppBar(
-          leading: name == null ? null : BackButton(onPressed: back),
+          toolbarHeight: MediaQuery.sizeOf(context).height < 480 ? 56 : 76,
+          leadingWidth: 80,
+          leading: name == null
+              ? null
+              : Center(
+                  child: IconButton(
+                    style: _roundButton,
+                    tooltip: 'Back',
+                    onPressed: back,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 23),
+                  ),
+                ),
           title: Text(name ?? 'Qalb Chats'),
           actions: [
             IconButton(
+              style: _roundButton,
               tooltip: 'Lock chats',
               onPressed: lock,
-              icon: const Icon(Icons.lock_outline),
+              icon: const Icon(
+                Icons.lock_rounded,
+                color: Color(0xffe6a21d),
+                size: 22,
+              ),
             ),
+            const SizedBox(width: 16),
           ],
         ),
         body: SafeArea(
-          child: name == null
-              ? ListView(
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text(
-                        'Local demo · Messages stay on this device',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    for (final entry in chats.entries)
-                      ListTile(
-                        leading: CircleAvatar(child: Text(entry.key[0])),
-                        title: Text(entry.key),
-                        subtitle: Text(
-                          entry.value.last,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: name == null
+                  ? ListView(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6, bottom: 22),
+                          child: Text(
+                            'Local demo · Messages stay on this device',
+                            style: TextStyle(color: muted, fontSize: 13),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
-                        onTap: () => setState(() => contact = entry.key),
-                      ),
-                  ],
-                )
-              : Thread(messages: chats[name]!),
+                        for (final entry in chats.entries)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Material(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(24),
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
+                                leading: _Avatar(entry.key, size: 48),
+                                title: Text(
+                                  entry.key,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  entry.value.last.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: muted),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: muted,
+                                ),
+                                onTap: () =>
+                                    setState(() => contact = entry.key),
+                              ),
+                            ),
+                          ),
+                      ],
+                    )
+                  : Thread(name: name, messages: chats[name]!),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+final _roundButton = IconButton.styleFrom(
+  backgroundColor: Colors.white,
+  foregroundColor: ink,
+  fixedSize: const Size.square(48),
+);
+
+class _Orb extends StatelessWidget {
+  const _Orb({required this.size, required this.child, this.hue = 0});
+  final double size;
+  final Widget child;
+  final double hue;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        transform: GradientRotation(hue),
+        colors: const [
+          Color(0xffb7c6ff),
+          Color(0xff7160cd),
+          Color(0xffc857a4),
+          Color(0xffffbd73),
+        ],
+        stops: const [0, .38, .68, 1],
+      ),
+    ),
+    child: child,
+  );
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar(this.name, {this.size = 38});
+  final String name;
+  final double size;
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: _Orb(
+      size: size,
+      hue: name == 'Mira'
+          ? 0
+          : name == 'Dev'
+          ? 2
+          : 4,
+      child: Text(
+        name[0],
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * .44,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
+}
+
 class Thread extends StatefulWidget {
-  const Thread({super.key, required this.messages});
-  final List<String> messages;
+  const Thread({super.key, required this.name, required this.messages});
+  final String name;
+  final List<Message> messages;
   @override
   State<Thread> createState() => _ThreadState();
 }
 
 class _ThreadState extends State<Thread> {
   final draft = TextEditingController();
+  final scroll = ScrollController();
   @override
   void dispose() {
     draft.dispose();
+    scroll.dispose();
     super.dispose();
   }
 
   void send() {
     final value = draft.text.trim();
     if (value.isEmpty) return;
-    setState(() => widget.messages.add(value));
+    setState(() => widget.messages.add(Message.sent(value)));
     draft.clear();
+    if (scroll.hasClients) scroll.jumpTo(0);
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Expanded(
-        child: ListView.builder(
-          reverse: true,
-          padding: const EdgeInsets.all(16),
-          itemCount: widget.messages.length,
-          itemBuilder: (context, i) {
-            final index = widget.messages.length - 1 - i;
-            final mine = index > 0;
-            return Align(
-              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * .78,
-                ),
-                decoration: BoxDecoration(
-                  color: mine ? const Color(0xffcef2e4) : Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                padding: const EdgeInsets.all(14),
-                child: Text(widget.messages[index]),
-              ),
-            );
-          },
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    final compact = height < 480;
+    final gap = compact ? 8.0 : ((height - 600) / 5).clamp(18.0, 54.0);
+    return Column(
+      children: [
+        Expanded(
+          child: ListView.builder(
+            controller: scroll,
+            reverse: true,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+            itemCount: widget.messages.length,
+            itemBuilder: (context, i) {
+              final message = widget.messages[widget.messages.length - 1 - i];
+              return Padding(
+                key: ObjectKey(message),
+                padding: EdgeInsets.only(bottom: gap),
+                child: _MessageView(widget.name, message),
+              );
+            },
+          ),
         ),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: draft,
-                autocorrect: false,
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                decoration: const InputDecoration(
-                  hintText: 'Message',
-                  border: OutlineInputBorder(),
+        Container(
+          padding: EdgeInsets.fromLTRB(
+            22,
+            compact ? 4 : 12,
+            16,
+            compact ? 4 : 12,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: draft,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  style: const TextStyle(fontSize: 16, color: ink),
+                  cursorColor: violet,
+                  textInputAction: TextInputAction.send,
+                  decoration: const InputDecoration(
+                    hintText: 'Message',
+                    hintStyle: TextStyle(color: muted),
+                    border: InputBorder.none,
+                  ),
+                  onSubmitted: (_) => send(),
                 ),
-                onSubmitted: (_) => send(),
               ),
+              IconButton.filled(
+                style: IconButton.styleFrom(
+                  fixedSize: Size.square(compact ? 48 : 54),
+                  backgroundColor: violet,
+                  foregroundColor: Colors.white,
+                ),
+                tooltip: 'Send locally',
+                onPressed: send,
+                icon: const Icon(Icons.arrow_upward_rounded, size: 26),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MessageView extends StatelessWidget {
+  const _MessageView(this.name, this.message);
+  final String name;
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(
+      message.text,
+      style: const TextStyle(
+        fontSize: 17,
+        height: 1.45,
+        letterSpacing: -.2,
+        color: ink,
+      ),
+    );
+    if (message.time != null) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _Avatar(name),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        message.time!,
+                        style: const TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          height: 1.3,
+                        ),
+                      ),
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            IconButton.filled(
-              tooltip: 'Send locally',
-              onPressed: send,
-              icon: const Icon(Icons.send_rounded),
-            ),
+            const SizedBox(height: 9),
+            text,
           ],
         ),
+      );
+    }
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: message.audio
+              ? 310
+              : (MediaQuery.sizeOf(context).width * .69).clamp(140, 440),
+        ),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(22),
+            topRight: Radius.circular(22),
+            bottomLeft: Radius.circular(22),
+            bottomRight: Radius.circular(5),
+          ),
+        ),
+        padding: message.audio
+            ? const EdgeInsets.fromLTRB(10, 11, 18, 11)
+            : const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
+        child: message.audio ? const Melody() : text,
       ),
-    ],
-  );
+    );
+  }
 }
