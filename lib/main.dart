@@ -16,8 +16,12 @@ class Qalb extends StatefulWidget {
   State<Qalb> createState() => _QalbState();
 }
 
+enum _Access { locked, checking, waitingForFocus, unlocked, failed }
+
 class _QalbState extends State<Qalb> with WidgetsBindingObserver {
-  bool locked = true, busy = false, failed = false;
+  _Access access = _Access.locked;
+  bool get busy =>
+      access == _Access.checking || access == _Access.waitingForFocus;
   int generation = 0;
   String? contact;
   final chats = {
@@ -40,7 +44,13 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) return;
+    if (state == AppLifecycleState.resumed) {
+      if (access == _Access.waitingForFocus) {
+        setState(() => access = _Access.unlocked);
+      }
+      return;
+    }
+    // The device prompt can take focus without backgrounding the app.
     if (state == AppLifecycleState.inactive && busy) return;
     lock();
   }
@@ -49,34 +59,33 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
     generation++;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
-      locked = true;
+      access = _Access.locked;
       contact = null;
-      failed = false;
     });
   }
 
   Future<void> unlock() async {
-    if (busy) return;
+    if (busy ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
     final attempt = generation;
-    setState(() {
-      busy = true;
-      failed = false;
-    });
+    setState(() => access = _Access.checking);
     var ok = false;
     try {
       ok = await widget.authenticate();
     } catch (_) {
       // Device authentication may be unavailable or interrupted.
     }
-    if (!mounted) return;
+    if (!mounted || attempt != generation) return;
     setState(() {
-      busy = false;
-      locked =
-          !(ok &&
-              attempt == generation &&
-              WidgetsBinding.instance.lifecycleState ==
-                  AppLifecycleState.resumed);
-      failed = locked;
+      access = !ok
+          ? _Access.failed
+          : switch (WidgetsBinding.instance.lifecycleState) {
+              AppLifecycleState.resumed => _Access.unlocked,
+              AppLifecycleState.inactive => _Access.waitingForFocus,
+              _ => _Access.locked,
+            };
     });
   }
 
@@ -88,7 +97,7 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
       colorSchemeSeed: const Color(0xff00675d),
       scaffoldBackgroundColor: const Color(0xfff6faf8),
     ),
-    home: locked
+    home: access != _Access.unlocked
         ? Scaffold(
             body: SafeArea(
               child: Center(
@@ -111,7 +120,7 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        failed
+                        access == _Access.failed
                             ? 'Couldn’t unlock. Check your device lock and try again.'
                             : 'Chats are locked.',
                         textAlign: TextAlign.center,
@@ -152,33 +161,30 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
           ],
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('Local demo · Messages stay on this device'),
-              ),
-              Expanded(
-                child: name == null
-                    ? ListView(
-                        children: [
-                          for (final entry in chats.entries)
-                            ListTile(
-                              leading: CircleAvatar(child: Text(entry.key[0])),
-                              title: Text(entry.key),
-                              subtitle: Text(
-                                entry.value.last,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              onTap: () => setState(() => contact = entry.key),
-                            ),
-                        ],
-                      )
-                    : Thread(messages: chats[name]!),
-              ),
-            ],
-          ),
+          child: name == null
+              ? ListView(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'Local demo · Messages stay on this device',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    for (final entry in chats.entries)
+                      ListTile(
+                        leading: CircleAvatar(child: Text(entry.key[0])),
+                        title: Text(entry.key),
+                        subtitle: Text(
+                          entry.value.last,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () => setState(() => contact = entry.key),
+                      ),
+                  ],
+                )
+              : Thread(messages: chats[name]!),
         ),
       ),
     );
@@ -237,7 +243,7 @@ class _ThreadState extends State<Thread> {
         ),
       ),
       Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         child: Row(
           children: [
             Expanded(
@@ -245,6 +251,7 @@ class _ThreadState extends State<Thread> {
                 controller: draft,
                 autocorrect: false,
                 enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
                 decoration: const InputDecoration(
                   hintText: 'Message',
                   border: OutlineInputBorder(),
