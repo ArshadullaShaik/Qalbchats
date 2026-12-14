@@ -80,6 +80,7 @@ class _AccountFormState extends State<AccountForm> {
     IconData icon, {
     bool secret = false,
     bool last = false,
+    String? helper,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 14),
     child: TextFormField(
@@ -91,11 +92,23 @@ class _AccountFormState extends State<AccountForm> {
       enableIMEPersonalizedLearning: false,
       textInputAction: last ? TextInputAction.done : TextInputAction.next,
       onFieldSubmitted: last ? (_) => submit() : null,
-      validator: (value) => value == null || value.trim().isEmpty
-          ? 'Enter your ${label.toLowerCase()}'
-          : null,
+      onChanged: (_) {
+        if (error != null) setState(() => error = null);
+      },
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      validator: (value) {
+        if (value == null || value.trim().isEmpty) {
+          return 'Enter your ${label.toLowerCase()}';
+        }
+        if (controller == name) return usernameError(username(value));
+        if (secret && mode != _Mode.login) return passwordError(value);
+        return null;
+      },
       decoration: InputDecoration(
         labelText: label,
+        helperText: helper,
+        helperMaxLines: 3,
+        errorMaxLines: 4,
         filled: true,
         fillColor: Colors.white,
         prefixIcon: Icon(icon),
@@ -187,7 +200,7 @@ class _AccountFormState extends State<AccountForm> {
                           ? 'Sign in to your account on this device.'
                           : reset
                           ? 'Use your recovery code and choose a new password.'
-                          : 'Local to this device. Use 3–24 letters, numbers or underscores and a password of at least 12 characters.',
+                          : 'Your account stays on this device.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Color(0xff646374),
@@ -217,7 +230,12 @@ class _AccountFormState extends State<AccountForm> {
                         child: const Text('I saved my code'),
                       ),
                     ] else ...[
-                      field(name, 'Username', Icons.alternate_email_rounded),
+                      field(
+                        name,
+                        'Username',
+                        Icons.alternate_email_rounded,
+                        helper: login ? null : '3–24 letters (a–z), digits or underscores. No spaces.',
+                      ),
                       if (reset)
                         field(recovery, 'Recovery code', Icons.key_outlined),
                       field(
@@ -226,6 +244,7 @@ class _AccountFormState extends State<AccountForm> {
                         Icons.lock_outline_rounded,
                         secret: true,
                         last: true,
+                        helper: login ? null : '12–128 characters. Symbols and spaces between words are allowed.',
                       ),
                       if (error != null)
                         Semantics(

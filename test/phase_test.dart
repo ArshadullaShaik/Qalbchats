@@ -78,6 +78,47 @@ void main() {
     }
   });
 
+  testWidgets(
+    'registration identifies each invalid field and accepts corrections',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 800);
+      addTearDown(t.view.reset);
+      await t.pumpWidget(Qalb(authenticate: () async => true));
+      await t.tap(find.text('Create account'));
+      await t.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await t.enterText(fields.first, 'Test User');
+      await t.enterText(fields.last, 'short');
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: fields.first,
+          matching: find.textContaining('Username must'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fields.last,
+          matching: find.textContaining('Password needs'),
+        ),
+        findsOneWidget,
+      );
+      await t.enterText(fields.first, 'Test_42');
+      await t.enterText(fields.last, 'Test phrase!');
+      await t.pumpAndSettle();
+      expect(find.textContaining('Username must'), findsNothing);
+      expect(find.textContaining('Password needs'), findsNothing);
+      final submit = t
+          .widget<FilledButton>(find.byType(FilledButton))
+          .onPressed!;
+      await t.runAsync(submit as Future<void> Function());
+      await t.pumpAndSettle();
+      expect(find.text('I saved my code'), findsOneWidget);
+    },
+  );
+
   testWidgets('login page opens registration and recovery', (t) async {
     await t.pumpWidget(Qalb(authenticate: () async => true));
     expect(find.text('Sign in'), findsOneWidget);

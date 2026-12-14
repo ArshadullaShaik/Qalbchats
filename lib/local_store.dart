@@ -11,6 +11,19 @@ class LocalError implements Exception {
 
 String username(String value) => value.trim().toLowerCase();
 
+String? usernameError(String user) =>
+    RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(user)
+    ? null
+    : 'Username must be 3–24 characters using A–Z, 0–9 or _. No spaces.';
+
+String? passwordError(String password) {
+  if (password.length > 128) return 'Password must be 128 characters or fewer.';
+  if (password.trim().length < 12) {
+    return 'Password needs at least 12 characters, excluding spaces at the ends.';
+  }
+  return null;
+}
+
 class LocalStore {
   static const storage = FlutterSecureStorage();
   static final _random = Random.secure();
@@ -57,12 +70,8 @@ class LocalStore {
     String password, {
     String? recovery,
   }) async {
-    if (!RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(user)) {
-      throw const LocalError('Use 3–24 letters, numbers or underscores.');
-    }
-    if (password.trim().length < 12 || password.length > 128) {
-      throw const LocalError('Choose a password with 12–128 characters.');
-    }
+    final invalid = usernameError(user) ?? passwordError(password);
+    if (invalid != null) throw LocalError(invalid);
     final key = 'account.$user';
     final account = await _read(key);
     if (recovery == null) {
@@ -113,7 +122,7 @@ class LocalStore {
   }
 
   Future<void> change(String user, String peer, String action) async {
-    if (peer == user || !RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(peer)) {
+    if (peer == user || usernameError(peer) != null) {
       throw const LocalError('Enter another local username.');
     }
     final key = _pair(user, peer);
