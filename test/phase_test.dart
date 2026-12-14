@@ -273,9 +273,12 @@ void main() {
       }
 
       await digits('1235');
+      expect(find.textContaining('No match'), findsOneWidget);
       await digits('12');
       await t.pump(const Duration(seconds: 4));
-      await digits('34');
+      expect(find.textContaining('● ● ○ ○'), findsOneWidget);
+      await t.pump(const Duration(seconds: 7));
+      expect(find.textContaining('Timed out'), findsOneWidget);
       expect(prompts, 0);
       await digits('1234');
       expect(prompts, 1);

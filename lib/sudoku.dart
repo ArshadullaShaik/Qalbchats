@@ -138,26 +138,46 @@ class Sudoku extends StatefulWidget {
 class _SudokuState extends State<Sudoku> with WidgetsBindingObserver {
   String taps = '';
   Timer? expiry;
+  String? feedback;
 
   void resetTaps() {
     expiry?.cancel();
     taps = '';
+    feedback = null;
+  }
+
+  void retry(String message) {
+    setState(() {
+      resetTaps();
+      feedback = message;
+    });
+    expiry = Timer(const Duration(seconds: 4), () => setState(resetTaps));
   }
 
   void tapDigit(int n) {
     expiry?.cancel();
     taps += n.toString();
-    if (taps.endsWith(widget.shortcut)) {
+    if (taps == widget.shortcut) {
       resetTaps();
       widget.openChats?.call();
-      return;
+    } else if (taps.length == 4) {
+      retry('No match. Try all four digits again.');
+    } else {
+      setState(
+        () => feedback =
+            'Chats  ${'● ' * taps.length}${'○ ' * (4 - taps.length)}',
+      );
+      expiry = Timer(
+        const Duration(seconds: 10),
+        () => retry('Timed out. Enter all four digits again.'),
+      );
     }
-    if (taps.length > 3) taps = taps.substring(taps.length - 3);
-    expiry = Timer(const Duration(seconds: 3), resetTaps);
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => resetTaps();
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (feedback != null) setState(resetTaps);
+  }
 
   @override
   void dispose() {
@@ -211,7 +231,7 @@ class _SudokuState extends State<Sudoku> with WidgetsBindingObserver {
   }
 
   Future<void> restart(Level level) async {
-    resetTaps();
+    if (feedback != null) setState(resetTaps);
     if (game != null && !game!.done && game!.cells.join() != game!.givens) {
       final yes = await showDialog<bool>(
         context: context,
@@ -343,46 +363,49 @@ class _SudokuState extends State<Sudoku> with WidgetsBindingObserver {
                     child: const Text('Play again'),
                   ),
                 ] else ...[
-                  Text(
-                    left == 0
-                        ? 'Check the highlighted numbers'
-                        : selected == null
-                        ? 'Select an empty square to begin'
-                        : '$left squares left',
-                    style: const TextStyle(color: Color(0xff646374)),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      feedback ??
+                          (left == 0
+                              ? 'Check the highlighted numbers'
+                              : selected == null
+                              ? 'Select an empty square to begin'
+                              : '$left squares left'),
+                      style: TextStyle(
+                        color: feedback == null
+                            ? const Color(0xff646374)
+                            : primary,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(
                     children: [
                       for (int n = 1; n <= 9; n++)
                         Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 1.5,
-                            ),
-                            child: TextButton(
-                              key: ValueKey('digit-$n'),
-                              style: TextButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                padding: EdgeInsets.zero,
-                                minimumSize: const Size(0, 52),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
+                          child: TextButton(
+                            key: ValueKey('digit-$n'),
+                            style: TextButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              padding: EdgeInsets.zero,
+                              minimumSize: const Size(0, 52),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                              onPressed: editable
-                                  ? () => change(() => p.enter(n))
-                                  : selected == null &&
-                                        widget.shortcut.isNotEmpty &&
-                                        widget.openChats != null
-                                  ? () => tapDigit(n)
-                                  : null,
-                              child: Text(
-                                '$n',
-                                style: const TextStyle(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                            ),
+                            onPressed: editable
+                                ? () => change(() => p.enter(n))
+                                : selected == null &&
+                                      widget.shortcut.isNotEmpty &&
+                                      widget.openChats != null
+                                ? () => tapDigit(n)
+                                : null,
+                            child: Text(
+                              '$n',
+                              style: const TextStyle(
+                                fontSize: 21,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ),
