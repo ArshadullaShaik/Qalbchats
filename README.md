@@ -4,9 +4,13 @@ Flutter prototype for Android and iOS. The demo inbox, [encryption experiment](#
 
 ## Try the local demo
 
-Run `flutter pub get`, then `flutter run` with a connected device that has a screen lock configured. Unlock with the phone's own prompt, open a sample conversation and send a local message. Tap the padlock to return to the lock screen.
+Run `flutter pub get` and `flutter run` on a device with a screen lock configured. Create a local account with a unique username and a password of 12–128 characters. Save the recovery code separately. Resetting your password rotates this code. There is no email recovery or sync.
 
-Anyone who can authenticate on the phone can unlock this demo. Locking clears the draft and returns to the inbox after authentication. Sent messages remain in memory until the app process restarts. Use fictional text. The demo has no network delivery, account system or encrypted storage.
+- **Sudoku** opens after login. Select a square and a number. Use Hint, Undo or Erase, or choose another difficulty. Progress saves for the signed-in account. Starting a new puzzle replaces that save.
+- **Chats** requires device authentication. Anyone who can complete the system prompt can access the signed-in account’s chats. Switching tabs or losing focus locks Chats and discards drafts. Sample conversations such as Mira reset when leaving the tab.
+- **Account** lets you opt in to invitations or sign out. To test two accounts on one phone, enable invitations on one account, sign out, and create another. Unlock Chats, tap the add-person icon, then invite the first username. Switch accounts and accept in Contacts. Messages between accepted accounts persist on this device. Blocking closes the chat in both directions.
+
+Use fictional data. The local prototype stores account verifiers, puzzle progress, contacts and local message history using platform secure storage. It has no cross-device delivery. The separate protocol tests do not provide end-to-end encryption for this inbox.
 
 ## Verify changes
 

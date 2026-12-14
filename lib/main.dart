@@ -2,6 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'melody.dart';
+import 'account.dart';
+import 'local_store.dart';
+import 'sudoku.dart';
+import 'contacts.dart';
 
 const violet = Color(0xff655edc);
 const paper = Color(0xfff6f6f8);
@@ -34,12 +38,243 @@ class Qalb extends StatefulWidget {
 
 enum _Access { locked, checking, waitingForFocus, unlocked, failed }
 
-class _QalbState extends State<Qalb> with WidgetsBindingObserver {
+class _QalbState extends State<Qalb> {
+  final store = LocalStore();
+  String? user;
+  int tab = 0;
+  bool visible = false;
+  bool updating = false;
+
+  Future<void> enter(String name) async {
+    bool enabled;
+    try {
+      enabled = await store.visible(name);
+    } catch (_) {
+      messenger.currentState?.showSnackBar(
+        const SnackBar(content: Text('Couldn’t open this account. Try again.')),
+      );
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        user = name;
+        visible = enabled;
+        tab = 0;
+      });
+    }
+  }
+
+  Future<void> discover(bool enabled) async {
+    setState(() => updating = true);
+    try {
+      await store.discover(user!, enabled);
+      if (mounted) setState(() => visible = enabled);
+    } catch (_) {
+      messenger.currentState?.showSnackBar(
+        const SnackBar(content: Text('Couldn’t update discovery.')),
+      );
+    } finally {
+      if (mounted) setState(() => updating = false);
+    }
+  }
+
+  final messenger = GlobalKey<ScaffoldMessengerState>();
+
+  Widget home() {
+    final name = user;
+    if (name == null) return AccountForm(store: store, enter: enter);
+    final navigation = NavigationBar(
+      selectedIndex: tab,
+      backgroundColor: Colors.white,
+      indicatorColor: const Color(0xffe9e7ff),
+      height: 70,
+      onDestinationSelected: (next) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        setState(() => tab = next);
+      },
+      destinations: const [
+        NavigationDestination(
+          icon: Icon(Icons.grid_on_rounded),
+          label: 'Sudoku',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.chat_bubble_outline_rounded),
+          label: 'Chats',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.person_outline_rounded),
+          label: 'Account',
+        ),
+      ],
+    );
+    if (tab == 1) {
+      return ChatGate(
+        authenticate: widget.authenticate,
+        user: name,
+        store: store,
+        navigation: navigation,
+      );
+    }
+    return Scaffold(
+      bottomNavigationBar: navigation,
+      body: tab == 0
+          ? Sudoku(user: name)
+          : SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Column(
+                      children: [
+                        _Avatar(name, size: 74),
+                        const SizedBox(height: 16),
+                        Text(
+                          '@$name',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Text(
+                          'Local account · This device only',
+                          style: TextStyle(color: muted),
+                        ),
+                        const SizedBox(height: 28),
+                        Card(
+                          color: Colors.white,
+                          elevation: 0,
+                          child: SwitchListTile(
+                            value: visible,
+                            onChanged: updating ? null : discover,
+                            title: const Text('Allow invitations'),
+                            subtitle: const Text(
+                              'Other accounts on this phone can invite you by exact username.',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        OutlinedButton.icon(
+                          onPressed: updating
+                              ? null
+                              : () => setState(() {
+                                  user = null;
+                                  tab = 0;
+                                }),
+                          icon: const Icon(Icons.logout_rounded),
+                          label: const Text('Sign out'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    scaffoldMessengerKey: messenger,
+    debugShowCheckedModeBanner: false,
+    title: 'Qalb Chats',
+    theme: ThemeData(
+      fontFamily: 'Poppins',
+      colorScheme: ColorScheme.fromSeed(seedColor: violet)
+          .copyWith(primary: violet, surface: paper, onSurface: ink),
+      scaffoldBackgroundColor: paper,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: paper,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        titleTextStyle: TextStyle(
+          fontFamily: 'Poppins',
+          fontWeight: FontWeight.w500,
+          color: ink,
+          fontSize: 23,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(210, 56),
+          textStyle: const TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+    home: home(),
+  );
+}
+
+class ChatGate extends StatefulWidget {
+  const ChatGate({
+    super.key,
+    required this.authenticate,
+    this.store,
+    this.user,
+    this.navigation,
+  });
+  final Future<bool> Function() authenticate;
+  final LocalStore? store;
+  final String? user;
+  final Widget? navigation;
+  @override
+  State<ChatGate> createState() => _ChatGateState();
+}
+
+class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
   _Access access = _Access.locked;
   bool get busy =>
       access == _Access.checking || access == _Access.waitingForFocus;
   int generation = 0;
   String? contact;
+  bool people = false;
+  String? loadError;
+  int refreshId = 0;
+
+  Future<void> refresh([String? open]) async {
+    final store = widget.store;
+    if (store == null) return;
+    final id = ++refreshId;
+    final user = widget.user!;
+    try {
+      final links = await store.contacts(user);
+      final local = <String, List<Message>>{};
+      for (final entry in links.entries) {
+        if (entry.value != 'accepted') continue;
+        final messages = await store.history(user, entry.key);
+        if (!mounted || id != refreshId) return;
+        local['@${entry.key}'] = [
+          for (final m in messages)
+            if (m['from'] == user)
+              Message.sent(m['text'])
+            else
+              Message.received(
+                m['text'],
+                TimeOfDay.fromDateTime(DateTime.parse(m['time']).toLocal())
+                    .format(context),
+              ),
+        ];
+      }
+      if (!mounted || id != refreshId || access != _Access.unlocked) return;
+      setState(() {
+        chats.removeWhere((k, _) => k.startsWith('@'));
+        chats.addAll(local);
+        if (open != null && chats.containsKey('@$open')) contact = '@$open';
+        people = false;
+        loadError = null;
+      });
+    } catch (_) {
+      if (mounted && id == refreshId) {
+        setState(() => loadError = 'Couldn’t load contacts.');
+      }
+    }
+  }
+
   final chats = {
     'Mira': [
       const Message.sent('Can you help me pick a song for the road trip?'),
@@ -75,6 +310,7 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       if (access == _Access.waitingForFocus) {
         setState(() => access = _Access.unlocked);
+        refresh();
       }
       return;
     }
@@ -85,10 +321,13 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
 
   void lock() {
     generation++;
+    refreshId++;
+    people = false;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       access = _Access.locked;
       contact = null;
+      chats.removeWhere((k, _) => k.startsWith('@'));
     });
   }
 
@@ -115,102 +354,93 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
               _ => _Access.locked,
             };
     });
+    if (access == _Access.unlocked) refresh();
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    title: 'Qalb Chats',
-    theme: ThemeData(
-      fontFamily: 'Poppins',
-      colorScheme: ColorScheme.fromSeed(seedColor: violet)
-          .copyWith(primary: violet, surface: paper, onSurface: ink),
-      scaffoldBackgroundColor: paper,
-      appBarTheme: const AppBarTheme(
-        backgroundColor: paper,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
-        titleTextStyle: TextStyle(
-          fontFamily: 'Poppins',
-          fontWeight: FontWeight.w500,
-          color: ink,
-          fontSize: 23,
-        ),
-      ),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(210, 56),
-          textStyle: const TextStyle(
-            fontFamily: 'Poppins',
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    ),
-    home: access != _Access.unlocked
-        ? Scaffold(
-            body: SafeArea(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const _Orb(
-                        size: 88,
-                        child: Icon(
-                          Icons.lock_outline_rounded,
-                          color: Colors.white,
-                          size: 38,
-                        ),
+  Widget build(BuildContext context) => access != _Access.unlocked
+      ? Scaffold(
+          bottomNavigationBar: widget.navigation,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const _Orb(
+                      size: 88,
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        color: Colors.white,
+                        size: 38,
                       ),
-                      const SizedBox(height: 24),
-                      const Text(
-                        'Qalb Chats',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -1,
-                        ),
+                    ),
+                    const SizedBox(height: 24),
+                    const Text(
+                      'Qalb Chats',
+                      style: TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -1,
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        access == _Access.failed
-                            ? 'Couldn’t unlock. Check your device lock and try again.'
-                            : 'Chats are locked.',
-                        style: const TextStyle(color: muted, fontSize: 15),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 28),
-                      FilledButton.icon(
-                        onPressed: busy ? null : unlock,
-                        icon: const Icon(Icons.lock_open),
-                        label: Text(busy ? 'Checking…' : 'Unlock chats'),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      access == _Access.failed
+                          ? 'Couldn’t unlock. Check your device lock and try again.'
+                          : 'Chats are locked.',
+                      style: const TextStyle(color: muted, fontSize: 15),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 28),
+                    FilledButton.icon(
+                      onPressed: busy ? null : unlock,
+                      icon: const Icon(Icons.lock_open),
+                      label: Text(busy ? 'Checking…' : 'Unlock chats'),
+                    ),
+                  ],
                 ),
               ),
             ),
-          )
-        : inbox(),
-  );
+          ),
+        )
+      : inbox();
 
   Widget inbox() {
     final name = contact;
-    void back() => setState(() => contact = null);
+    void back() {
+      setState(() {
+        contact = null;
+        people = false;
+      });
+      refresh();
+    }
+
     return PopScope(
-      canPop: name == null,
+      canPop: name == null && !people,
       onPopInvokedWithResult: (popped, result) {
         if (!popped) back();
       },
       child: Scaffold(
+        bottomNavigationBar: name == null && !people ? widget.navigation : null,
         appBar: AppBar(
           toolbarHeight: MediaQuery.sizeOf(context).height < 480 ? 56 : 76,
           leadingWidth: 80,
-          leading: name == null
-              ? null
+          leading: name == null && !people
+              ? widget.store == null
+                    ? null
+                    : Center(
+                        child: IconButton(
+                          style: _roundButton,
+                          tooltip: 'Contacts',
+                          onPressed: () => setState(() {
+                            refreshId++;
+                            people = true;
+                          }),
+                          icon: const Icon(Icons.person_add_alt_1_rounded),
+                        ),
+                      )
               : Center(
                   child: IconButton(
                     style: _roundButton,
@@ -219,7 +449,11 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                     icon: const Icon(Icons.arrow_back_rounded, size: 23),
                   ),
                 ),
-          title: Text(name ?? 'Qalb Chats'),
+          title: Text(
+            people ? 'Contacts' : name ?? 'Qalb Chats',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
           actions: [
             IconButton(
               style: _roundButton,
@@ -238,7 +472,13 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
-              child: name == null
+              child: people
+                  ? Contacts(
+                      user: widget.user!,
+                      store: widget.store!,
+                      open: (peer) => refresh(peer),
+                    )
+                  : name == null
                   ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       children: [
@@ -250,7 +490,15 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                             textAlign: TextAlign.center,
                           ),
                         ),
-                        for (final entry in chats.entries)
+                        if (loadError != null)
+                          TextButton(
+                            onPressed: () => refresh(),
+                            child: Text(loadError!),
+                          ),
+                        for (final entry in [
+                          ...chats.entries.where((e) => e.key.startsWith('@')),
+                          ...chats.entries.where((e) => !e.key.startsWith('@')),
+                        ])
                           Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: Material(
@@ -270,7 +518,9 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  entry.value.last.text,
+                                  entry.value.isEmpty
+                                      ? 'Start a conversation'
+                                      : entry.value.last.text,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(color: muted),
@@ -286,7 +536,17 @@ class _QalbState extends State<Qalb> with WidgetsBindingObserver {
                           ),
                       ],
                     )
-                  : Thread(name: name, messages: chats[name]!),
+                  : Thread(
+                      name: name,
+                      messages: chats[name]!,
+                      deliver: name.startsWith('@')
+                          ? (text) => widget.store!.send(
+                              widget.user!,
+                              name.substring(1),
+                              text,
+                            )
+                          : null,
+                    ),
             ),
           ),
         ),
@@ -345,7 +605,7 @@ class _Avatar extends StatelessWidget {
           ? 2
           : 4,
       child: Text(
-        name[0],
+        name.startsWith('@') ? name[1].toUpperCase() : name[0].toUpperCase(),
         style: TextStyle(
           color: Colors.white,
           fontSize: size * .44,
@@ -357,9 +617,15 @@ class _Avatar extends StatelessWidget {
 }
 
 class Thread extends StatefulWidget {
-  const Thread({super.key, required this.name, required this.messages});
+  const Thread({
+    super.key,
+    required this.name,
+    required this.messages,
+    this.deliver,
+  });
   final String name;
   final List<Message> messages;
+  final Future<void> Function(String)? deliver;
   @override
   State<Thread> createState() => _ThreadState();
 }
@@ -374,11 +640,28 @@ class _ThreadState extends State<Thread> {
     super.dispose();
   }
 
-  void send() {
+  bool sending = false;
+  Future<void> send() async {
     final value = draft.text.trim();
-    if (value.isEmpty) return;
+    if (value.isEmpty || sending) return;
+    if (widget.deliver != null) {
+      setState(() => sending = true);
+      try {
+        await widget.deliver!(value);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Message not sent. Please retry.')),
+          );
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => sending = false);
+      }
+      if (!mounted) return;
+    }
     setState(() => widget.messages.add(Message.sent(value)));
-    draft.clear();
+    if (draft.text.trim() == value) draft.clear();
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
@@ -443,7 +726,7 @@ class _ThreadState extends State<Thread> {
                   foregroundColor: Colors.white,
                 ),
                 tooltip: 'Send locally',
-                onPressed: send,
+                onPressed: sending ? null : send,
                 icon: const Icon(Icons.arrow_upward_rounded, size: 26),
               ),
             ],

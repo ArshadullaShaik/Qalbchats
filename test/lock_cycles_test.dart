@@ -12,7 +12,9 @@ void main() {
 }
 
 Future<List<int>> runLockCycles(WidgetTester tester, int count) async {
-  await tester.pumpWidget(Qalb(authenticate: () async => true));
+  await tester.pumpWidget(
+    MaterialApp(home: ChatGate(authenticate: () async => true)),
+  );
   final samples = <int>[];
   for (var i = 0; i < count; i++) {
     await tester.tap(find.text('Unlock chats'));

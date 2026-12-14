@@ -7,7 +7,7 @@ import 'package:qalb_chats/main.dart';
 void main() {
   Future<void> open(WidgetTester tester, Future<bool> Function() auth) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpWidget(Qalb(authenticate: auth));
+    await tester.pumpWidget(MaterialApp(home: ChatGate(authenticate: auth)));
     expect(find.text('Mira'), findsNothing);
     await tester.tap(find.text('Unlock chats'));
     await tester.pumpAndSettle();
