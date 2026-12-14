@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -121,13 +122,50 @@ class Puzzle {
 }
 
 class Sudoku extends StatefulWidget {
-  const Sudoku({super.key, required this.user});
+  const Sudoku({
+    super.key,
+    required this.user,
+    this.shortcut = '',
+    this.openChats,
+  });
+  final String shortcut;
+  final VoidCallback? openChats;
   final String user;
   @override
   State<Sudoku> createState() => _SudokuState();
 }
 
-class _SudokuState extends State<Sudoku> {
+class _SudokuState extends State<Sudoku> with WidgetsBindingObserver {
+  String taps = '';
+  Timer? expiry;
+
+  void resetTaps() {
+    expiry?.cancel();
+    taps = '';
+  }
+
+  void tapDigit(int n) {
+    expiry?.cancel();
+    taps += n.toString();
+    if (taps.endsWith(widget.shortcut)) {
+      resetTaps();
+      widget.openChats?.call();
+      return;
+    }
+    if (taps.length > 3) taps = taps.substring(taps.length - 3);
+    expiry = Timer(const Duration(seconds: 3), resetTaps);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => resetTaps();
+
+  @override
+  void dispose() {
+    resetTaps();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   Puzzle? game;
   bool failed = false;
   String get storageKey => 'sudoku.${widget.user}';
@@ -136,6 +174,7 @@ class _SudokuState extends State<Sudoku> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     load();
   }
 
@@ -166,11 +205,13 @@ class _SudokuState extends State<Sudoku> {
   }
 
   void change(VoidCallback edit) {
+    resetTaps();
     setState(edit);
     save();
   }
 
   Future<void> restart(Level level) async {
+    resetTaps();
     if (game != null && !game!.done && game!.cells.join() != game!.givens) {
       final yes = await showDialog<bool>(
         context: context,
@@ -331,6 +372,10 @@ class _SudokuState extends State<Sudoku> {
                               ),
                               onPressed: editable
                                   ? () => change(() => p.enter(n))
+                                  : selected == null &&
+                                        widget.shortcut.isNotEmpty &&
+                                        widget.openChats != null
+                                  ? () => tapDigit(n)
                                   : null,
                               child: Text(
                                 '$n',
@@ -385,16 +430,21 @@ class _SudokuState extends State<Sudoku> {
     final same = sel != null && n != 0 && p.cells[sel] == n;
     const bold = BorderSide(color: Color(0xffb8b6cb), width: 1.6);
     const light = BorderSide(color: Color(0xffe6e4ef), width: .7);
+    void select() {
+      resetTaps();
+      setState(() => p.selected = active ? null : i);
+    }
+
     return Semantics(
       label:
           'Row ${i ~/ 9 + 1}, column ${i % 9 + 1}, ${n == 0 ? "empty" : n}${p.editable(i) ? "" : ", given"}${wrong ? ", conflict" : ""}',
       button: true,
       selected: active,
       excludeSemantics: true,
-      onTap: () => setState(() => p.selected = i),
+      onTap: select,
       child: GestureDetector(
         key: ValueKey('cell-$i'),
-        onTap: () => setState(() => p.selected = i),
+        onTap: select,
         child: Container(
           alignment: Alignment.center,
           decoration: BoxDecoration(

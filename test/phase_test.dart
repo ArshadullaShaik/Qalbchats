@@ -240,7 +240,8 @@ void main() {
       addTearDown(t.view.reset);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.runAsync(() => LocalStore().create('alice', password));
-      await t.pumpWidget(Qalb(authenticate: () async => true));
+      var prompts = 0;
+      await t.pumpWidget(Qalb(authenticate: () async => ++prompts > 1));
       await t.enterText(find.byType(TextFormField).first, 'Alice');
       await t.enterText(find.byType(TextFormField).last, password);
       final signIn = t
@@ -254,6 +255,37 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      await t.enterText(find.byType(TextField), '1204');
+      await t.pumpAndSettle();
+      expect(find.text('Use only digits 1–9.'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '1234');
+      await t.pumpAndSettle();
+      await tap('Save');
+      expect(await LocalStore.storage.read(key: 'shortcut.alice'), '1234');
+      expect(await LocalStore.storage.read(key: 'shortcut.bob'), isNull);
+      final before = await LocalStore.storage.read(key: 'sudoku.alice');
+      Future<void> digits(String value) async {
+        for (final digit in value.split('')) {
+          await t.tap(find.byKey(ValueKey('digit-$digit')));
+          await t.pump();
+        }
+        await t.pumpAndSettle();
+      }
+
+      await digits('1235');
+      await digits('12');
+      await t.pump(const Duration(seconds: 4));
+      await digits('34');
+      expect(prompts, 0);
+      await digits('1234');
+      expect(prompts, 1);
+      expect(find.text('Mira'), findsNothing);
+      await tap('Sudoku');
+      await digits('1234');
+      expect(prompts, 2);
+      expect(find.text('Mira'), findsOneWidget);
+      expect(await LocalStore.storage.read(key: 'sudoku.alice'), before);
+      await tap('Sudoku');
       await tap('Chats');
       await tap('Unlock chats');
       expect(find.text('Mira'), findsOneWidget);
@@ -263,6 +295,9 @@ void main() {
       expect(find.text('Unlock chats'), findsOneWidget);
       await tap('Account');
       expect(find.text('@alice'), findsOneWidget);
+      await tap('Sudoku chat shortcut');
+      await tap('Turn off');
+      expect(await LocalStore.storage.read(key: 'shortcut.alice'), '');
       await tap('Sign out');
       expect(find.text('Sign in'), findsOneWidget);
     },

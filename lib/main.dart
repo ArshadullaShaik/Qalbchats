@@ -42,10 +42,45 @@ class _QalbState extends State<Qalb> {
   final store = LocalStore();
   String? user;
   int tab = 0;
+  String shortcut = '';
+  bool promptOnOpen = false;
   bool visible = false;
+
+  Future<void> configureShortcut() async {
+    final name = user!;
+    final value = await showDialog<String>(
+      context: navigator.currentState!.overlay!.context,
+      barrierDismissible: false,
+      builder: (_) => _ShortcutDialog(enabled: shortcut.isNotEmpty),
+    );
+    if (!mounted || user != name || value == null) return;
+    setState(() => updating = true);
+    try {
+      await LocalStore.storage.write(key: 'shortcut.$name', value: value);
+      if (mounted && user == name) setState(() => shortcut = value);
+    } catch (_) {
+      messenger.currentState?.showSnackBar(
+        const SnackBar(
+          content: Text('Couldn’t save the shortcut. Try again in Account.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => updating = false);
+    }
+  }
+
+  void navigate(int next, {bool fromPuzzle = false}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      promptOnOpen = fromPuzzle;
+      tab = next;
+    });
+  }
+
   bool updating = false;
 
   Future<void> enter(String name) async {
+    String? saved;
     bool enabled;
     try {
       enabled = await store.visible(name);
@@ -55,12 +90,24 @@ class _QalbState extends State<Qalb> {
       );
       return;
     }
+    try {
+      saved = await LocalStore.storage.read(key: 'shortcut.$name');
+    } catch (_) {
+      // Optional preferences must not prevent sign-in.
+      saved = '';
+    }
     if (mounted) {
       setState(() {
+        shortcut = saved ?? '';
         user = name;
         visible = enabled;
         tab = 0;
       });
+      if (saved == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && user == name) configureShortcut();
+        });
+      }
     }
   }
 
@@ -78,6 +125,7 @@ class _QalbState extends State<Qalb> {
     }
   }
 
+  final navigator = GlobalKey<NavigatorState>();
   final messenger = GlobalKey<ScaffoldMessengerState>();
 
   Widget home() {
@@ -88,10 +136,7 @@ class _QalbState extends State<Qalb> {
       backgroundColor: Colors.white,
       indicatorColor: const Color(0xffe9e7ff),
       height: 70,
-      onDestinationSelected: (next) {
-        FocusManager.instance.primaryFocus?.unfocus();
-        setState(() => tab = next);
-      },
+      onDestinationSelected: navigate,
       destinations: const [
         NavigationDestination(
           icon: Icon(Icons.grid_on_rounded),
@@ -110,6 +155,7 @@ class _QalbState extends State<Qalb> {
     if (tab == 1) {
       return ChatGate(
         authenticate: widget.authenticate,
+        promptOnOpen: promptOnOpen,
         user: name,
         store: store,
         navigation: navigation,
@@ -118,7 +164,11 @@ class _QalbState extends State<Qalb> {
     return Scaffold(
       bottomNavigationBar: navigation,
       body: tab == 0
-          ? Sudoku(user: name)
+          ? Sudoku(
+              user: name,
+              shortcut: shortcut,
+              openChats: () => navigate(1, fromPuzzle: true),
+            )
           : SafeArea(
               child: Center(
                 child: SingleChildScrollView(
@@ -154,11 +204,25 @@ class _QalbState extends State<Qalb> {
                             ),
                           ),
                         ),
+                        Card(
+                          color: Colors.white,
+                          elevation: 0,
+                          child: ListTile(
+                            title: const Text('Sudoku chat shortcut'),
+                            subtitle: Text(
+                              shortcut.isEmpty
+                                  ? 'Off'
+                                  : 'On · Device unlock required',
+                            ),
+                            onTap: updating ? null : configureShortcut,
+                          ),
+                        ),
                         const SizedBox(height: 24),
                         OutlinedButton.icon(
                           onPressed: updating
                               ? null
                               : () => setState(() {
+                                  shortcut = '';
                                   user = null;
                                   tab = 0;
                                 }),
@@ -176,6 +240,7 @@ class _QalbState extends State<Qalb> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: navigator,
     scaffoldMessengerKey: messenger,
     debugShowCheckedModeBanner: false,
     title: 'Qalb Chats',
@@ -217,11 +282,13 @@ class ChatGate extends StatefulWidget {
     this.store,
     this.user,
     this.navigation,
+    this.promptOnOpen = false,
   });
   final Future<bool> Function() authenticate;
   final LocalStore? store;
   final String? user;
   final Widget? navigation;
+  final bool promptOnOpen;
   @override
   State<ChatGate> createState() => _ChatGateState();
 }
@@ -297,6 +364,11 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.promptOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && generation == 0) unlock();
+      });
+    }
   }
 
   @override
@@ -818,4 +890,60 @@ class _MessageView extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ShortcutDialog extends StatefulWidget {
+  const _ShortcutDialog({required this.enabled});
+  final bool enabled;
+  @override
+  State<_ShortcutDialog> createState() => _ShortcutDialogState();
+}
+
+class _ShortcutDialogState extends State<_ShortcutDialog> {
+  String digits = '';
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Sudoku chat shortcut'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Choose four digits from 1 to 9. Tap them on the Sudoku keypad with no square selected to open Chats. Device authentication is still required.',
+        ),
+        TextField(
+          keyboardType: TextInputType.number,
+          obscureText: true,
+          maxLength: 4,
+          enableSuggestions: false,
+          autocorrect: false,
+          enableIMEPersonalizedLearning: false,
+          onChanged: (value) => setState(() => digits = value),
+          decoration: InputDecoration(
+            labelText: 'Four digits',
+            errorText: RegExp('[^1-9]').hasMatch(digits)
+                ? 'Use only digits 1–9.'
+                : null,
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      if (widget.enabled)
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, ''),
+        child: Text(widget.enabled ? 'Turn off' : 'Skip'),
+      ),
+      TextButton(
+        onPressed: RegExp(r'^[1-9]{4}$').hasMatch(digits)
+            ? () => Navigator.pop(context, digits)
+            : null,
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }
