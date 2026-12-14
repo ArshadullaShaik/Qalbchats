@@ -75,7 +75,7 @@ class _ContactsState extends State<Contacts> {
         enableSuggestions: false,
         enableIMEPersonalizedLearning: false,
         decoration: InputDecoration(
-          prefixText: '@',
+          hintText: '@maya.42',
           labelText: 'Username',
           filled: true,
           fillColor: Colors.white,
@@ -85,9 +85,7 @@ class _ContactsState extends State<Contacts> {
           ),
           suffixIcon: IconButton(
             tooltip: 'Send invitation',
-            onPressed: busy
-                ? null
-                : () => refresh('invite', username(name.text)),
+            onPressed: busy ? null : () => refresh('invite', name.text),
             icon: const Icon(Icons.person_add_alt_1_rounded),
           ),
         ),

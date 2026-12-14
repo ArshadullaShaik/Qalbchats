@@ -4,7 +4,7 @@ Flutter prototype for Android and iOS. The demo inbox, [encryption experiment](#
 
 ## Try the local demo
 
-Run `flutter pub get` and `flutter run` on a device with a screen lock configured. Create a local account with a unique username and a password of 12–128 characters. Save the recovery code separately. Resetting your password rotates this code. There is no email recovery or sync.
+Run `flutter pub get` and `flutter run` on a device with a screen lock configured. Create a local account with a unique username and a password of 6–128 characters. Spaces at the ends do not count toward the minimum. Choose a long, unique password. Save the recovery code separately. Resetting your password rotates this code. There is no email recovery or sync.
 
 - **Sudoku** opens after login. Select a square and a number. Use Hint, Undo or Erase, or choose another difficulty. Progress saves for the signed-in account. Starting a new puzzle replaces that save.
 - **Chats** requires device authentication. Anyone who can complete the system prompt can access the signed-in account’s chats. Switching tabs or losing focus locks Chats and discards drafts. Sample conversations such as Mira reset when leaving the tab.

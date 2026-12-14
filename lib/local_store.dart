@@ -9,17 +9,28 @@ class LocalError implements Exception {
   final String message;
 }
 
-String username(String value) => value.trim().toLowerCase();
+String username(String value) =>
+    value.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
 
-String? usernameError(String user) =>
-    RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(user)
-    ? null
-    : 'Username must be 3–24 characters using A–Z, 0–9 or _. No spaces.';
+String? usernameError(String user) {
+  if (!RegExp(r'^[a-z0-9_.]{1,30}$').hasMatch(user)) {
+    return 'Username must be 1–30 characters. Use letters (a–z), numbers, underscores or periods.';
+  }
+  if (user.startsWith('.') || user.endsWith('.') || user.contains('..')) {
+    return 'Use periods only between characters, never twice in a row.';
+  }
+  return null;
+}
+
+const minPasswordLength = 6;
+const maxPasswordLength = 128;
 
 String? passwordError(String password) {
-  if (password.length > 128) return 'Password must be 128 characters or fewer.';
-  if (password.trim().length < 12) {
-    return 'Password needs at least 12 characters, excluding spaces at the ends.';
+  if (password.runes.length > maxPasswordLength) {
+    return 'Password must be $maxPasswordLength characters or fewer.';
+  }
+  if (password.trim().runes.length < minPasswordLength) {
+    return 'Password needs at least $minPasswordLength characters, excluding spaces at the ends.';
   }
   return null;
 }
@@ -55,6 +66,7 @@ class LocalStore {
       storage.write(key: key, value: jsonEncode(value));
 
   Future<void> login(String user, String password) async {
+    user = username(user);
     final account = await _read('account.$user');
     if (account == null ||
         !_matches(
@@ -70,6 +82,7 @@ class LocalStore {
     String password, {
     String? recovery,
   }) async {
+    user = username(user);
     final invalid = usernameError(user) ?? passwordError(password);
     if (invalid != null) throw LocalError(invalid);
     final key = 'account.$user';
@@ -102,12 +115,17 @@ class LocalStore {
   Future<void> discover(String user, bool on) =>
       storage.write(key: 'visible.$user', value: on ? 'yes' : 'no');
 
-  String _pair(String user, String peer) => ([user, peer]..sort()).join('.');
+  // Keep legacy keys for undotted names. A colon cannot occur in a handle.
+  String _pair(String user, String peer) {
+    final separator = user.contains('.') || peer.contains('.') ? ':' : '.';
+    return ([user, peer]..sort()).join(separator);
+  }
+
   Future<Map<String, String>> contacts(String user) async {
     final all = await _read('links') ?? {};
     final contacts = <String, String>{};
     for (final entry in all.entries) {
-      final parts = entry.key.split('.');
+      final parts = entry.key.split(entry.key.contains(':') ? ':' : '.');
       if (parts.length != 2 || !parts.contains(user)) {
         continue;
       }
@@ -122,7 +140,10 @@ class LocalStore {
   }
 
   Future<void> change(String user, String peer, String action) async {
-    if (peer == user || usernameError(peer) != null) {
+    peer = username(peer);
+    final invalid = usernameError(peer);
+    if (invalid != null) throw LocalError(invalid);
+    if (peer == user) {
       throw const LocalError('Enter another local username.');
     }
     final key = _pair(user, peer);

@@ -234,7 +234,7 @@ class _AccountFormState extends State<AccountForm> {
                         name,
                         'Username',
                         Icons.alternate_email_rounded,
-                        helper: login ? null : '3–24 letters (a–z), digits or underscores. No spaces.',
+                        helper: login ? null : '1–30 letters (a–z), digits, underscores or periods. Try maya.42 or maya_42.',
                       ),
                       if (reset)
                         field(recovery, 'Recovery code', Icons.key_outlined),
@@ -244,7 +244,9 @@ class _AccountFormState extends State<AccountForm> {
                         Icons.lock_outline_rounded,
                         secret: true,
                         last: true,
-                        helper: login ? null : '12–128 characters. Symbols and spaces between words are allowed.',
+                        helper: login
+                            ? null
+                            : '$minPasswordLength–$maxPasswordLength characters. Choose a long, unique password with letters, numbers and symbols.',
                       ),
                       if (error != null)
                         Semantics(

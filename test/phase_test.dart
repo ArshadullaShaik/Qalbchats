@@ -10,6 +10,73 @@ void main() {
   const password = 'test passphrase 42';
   final rejected = throwsA(isA<LocalError>());
 
+  test('password length counts Unicode characters and ignores padding for the minimum', () {
+    expect(passwordError(' abcde '), isNotNull);
+    expect(passwordError('😀😀😀'), isNotNull);
+    expect(passwordError('abcdef'), isNull);
+    expect(passwordError('a' * 128), isNull);
+    expect(passwordError('a' * 129), isNotNull);
+  });
+
+  test('registration and recovery share the six-character minimum', () async {
+    final store = LocalStore();
+    await expectLater(store.create('ada', 'Ab3!z'), rejected);
+    final code = await store.create('ada', 'Ab3!zx');
+    await store.login('ada', 'Ab3!zx');
+    await expectLater(store.create('ada', 'short', recovery: code), rejected);
+    await store.create('ada', 'Xy4!ab', recovery: code);
+    await store.login('ada', 'Xy4!ab');
+  });
+
+  test('handles allow single characters and separated periods', () {
+    expect(username(' @Maya.L_42 '), 'maya.l_42');
+    for (final value in ['a', '1', '_', '_a.b_2', 'a' * 30]) {
+      expect(usernameError(value), isNull);
+    }
+    for (final value in [
+      '',
+      '@@abc',
+      '.a',
+      'a.',
+      'a..b',
+      'a b',
+      'a:b',
+      'a-b',
+      'a' * 31,
+    ]) {
+      expect(usernameError(username(value)), isNotNull, reason: value);
+    }
+  });
+
+  test('dotted handles are case insensitive across account actions', () async {
+    final store = LocalStore();
+    final code = await store.create('@Maya.L', password);
+    await expectLater(store.create('maya.l', password), rejected);
+    await store.create('MAYA.L', password, recovery: code);
+    await store.login('@maya.l', password);
+  });
+
+  test('dotted pairs stay separate and old messages remain readable', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'links': '{"alice.bob":"accepted"}',
+      'messages.alice.bob': '[{"text":"old"}]',
+      'account.c': '{}',
+      'account.b.c': '{}',
+    });
+    final store = LocalStore();
+    for (final (user, peer) in [('a.b', 'c'), ('a', 'b.c')]) {
+      await store.discover(peer, true);
+      await store.change(user, '@${peer.toUpperCase()}', 'invite');
+      expect(await store.contacts(peer), {user: 'received'});
+      await store.change(peer, user, 'accept');
+      await store.send(user, peer, user);
+    }
+    expect((await store.history('c', 'a.b')).single['text'], 'a.b');
+    expect((await store.history('b.c', 'a')).single['text'], 'a');
+    expect(await store.contacts('alice'), {'bob': 'accepted'});
+    expect((await store.history('bob', 'alice')).single['text'], 'old');
+  });
+
   test(
     'local login and recovery rotate credentials without storing passwords',
     () async {
@@ -105,8 +172,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      await t.enterText(fields.first, 'Test_42');
-      await t.enterText(fields.last, 'Test phrase!');
+      await t.enterText(fields.first, '@Test.User_42');
+      await t.enterText(fields.last, 'Az9!bc');
       await t.pumpAndSettle();
       expect(find.textContaining('Username must'), findsNothing);
       expect(find.textContaining('Password needs'), findsNothing);
