@@ -5,8 +5,6 @@
     ".idea": true,
     "*.iml": true,
     "android/.gradle": true,
-    "backend/cdk.out": true,
-    "backend/node_modules": true,
     "build": true,
     "ios/Pods": true
   }

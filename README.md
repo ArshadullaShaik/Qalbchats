@@ -1,6 +1,6 @@
 # Qalb Chats
 
-Flutter prototype for Android and iOS. The demo inbox, [encryption experiment](#encryption-experiment) and [AWS development stack](backend/README.md) are separate. See [the build plan](PLAN.md).
+Flutter prototype for Android and iOS. The demo inbox, [encryption experiment](#encryption-experiment) and [Node.js and MongoDB relay](backend/README.md) are separate. See [the build plan](PLAN.md).
 
 ## Try the local demo
 
