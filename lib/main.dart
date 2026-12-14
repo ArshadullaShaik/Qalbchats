@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'wifi_store.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:local_auth/local_auth.dart';
 
@@ -40,6 +44,48 @@ enum _Access { locked, checking, waitingForFocus, unlocked, failed }
 
 class _QalbState extends State<Qalb> {
   final store = LocalStore();
+  WifiStore? wifi;
+
+  @override
+  void dispose() {
+    wifi?.close();
+    super.dispose();
+  }
+
+  Future<void> toggleWifi(bool enable) async {
+    final name = user!;
+    setState(() => updating = true);
+    final next = enable ? WifiStore(name) : null;
+    try {
+      if (!enable) await wifi!.discover(name, false);
+      final allowed = next == null
+          ? await store.visible(name)
+          : await next.connect();
+      if (!mounted || user != name) {
+        next?.close();
+        return;
+      }
+      wifi?.close();
+      setState(() {
+        wifi = next;
+        visible = allowed;
+      });
+    } catch (e) {
+      next?.close();
+      messenger.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            e is LocalError
+                ? e.message
+                : 'Cannot reach the Mac. Check Wi-Fi and the test server.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => updating = false);
+    }
+  }
+
   String? user;
   int tab = 0;
   String shortcut = '';
@@ -114,7 +160,7 @@ class _QalbState extends State<Qalb> {
   Future<void> discover(bool enabled) async {
     setState(() => updating = true);
     try {
-      await store.discover(user!, enabled);
+      await (wifi ?? store).discover(user!, enabled);
       if (mounted) setState(() => visible = enabled);
     } catch (_) {
       messenger.currentState?.showSnackBar(
@@ -157,7 +203,7 @@ class _QalbState extends State<Qalb> {
         authenticate: widget.authenticate,
         promptOnOpen: promptOnOpen,
         user: name,
-        store: store,
+        store: wifi ?? store,
         navigation: navigation,
       );
     }
@@ -187,11 +233,24 @@ class _QalbState extends State<Qalb> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const Text(
-                          'Local account · This device only',
-                          style: TextStyle(color: muted),
+                        Text(
+                          wifi == null
+                              ? 'Local account · This device only'
+                              : 'Wi-Fi test · Use fictional messages',
+                          style: const TextStyle(color: muted),
                         ),
                         const SizedBox(height: 28),
+                        if (relayHost.isNotEmpty)
+                          Card(
+                            child: SwitchListTile(
+                              title: const Text('Wi-Fi test'),
+                              subtitle: const Text(
+                                'Link this username to this phone for testing. Reconnect after signing in. Turning off disconnects and hides you.',
+                              ),
+                              value: wifi != null,
+                              onChanged: updating ? null : toggleWifi,
+                            ),
+                          ),
                         Card(
                           color: Colors.white,
                           elevation: 0,
@@ -199,8 +258,10 @@ class _QalbState extends State<Qalb> {
                             value: visible,
                             onChanged: updating ? null : discover,
                             title: const Text('Allow invitations'),
-                            subtitle: const Text(
-                              'Other accounts on this phone can invite you by exact username.',
+                            subtitle: Text(
+                              wifi != null
+                                  ? 'Allow exact username search on the test server.'
+                                  : 'Other accounts on this phone can invite you by exact username.',
                             ),
                           ),
                         ),
@@ -222,6 +283,8 @@ class _QalbState extends State<Qalb> {
                           onPressed: updating
                               ? null
                               : () => setState(() {
+                                  wifi?.close();
+                                  wifi = null;
                                   shortcut = '';
                                   user = null;
                                   tab = 0;
@@ -302,6 +365,7 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
   bool people = false;
   String? loadError;
   int refreshId = 0;
+  StreamSubscription<void>? subscription;
 
   Future<void> refresh([String? open]) async {
     final store = widget.store;
@@ -332,7 +396,10 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
         chats.removeWhere((k, _) => k.startsWith('@'));
         chats.addAll(local);
         if (open != null && chats.containsKey('@$open')) contact = '@$open';
-        people = false;
+        if (contact?.startsWith('@') == true && !chats.containsKey(contact)) {
+          contact = null;
+        }
+        if (open != null) people = false;
         loadError = null;
       });
     } catch (_) {
@@ -364,6 +431,12 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final store = widget.store;
+    if (store is WifiStore) {
+      subscription = store.updates.listen((_) {
+        if (mounted && !people && access == _Access.unlocked) refresh();
+      });
+    }
     if (widget.promptOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && generation == 0) unlock();
@@ -373,6 +446,7 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    subscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -554,11 +628,13 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
                   ? ListView(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.only(top: 6, bottom: 22),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6, bottom: 22),
                           child: Text(
-                            'Local demo · Messages stay on this device',
-                            style: TextStyle(color: muted, fontSize: 13),
+                            widget.store is WifiStore
+                                ? 'Wi-Fi test · Add a contact above'
+                                : 'Local demo · Messages stay on this device',
+                            style: const TextStyle(color: muted, fontSize: 13),
                             textAlign: TextAlign.center,
                           ),
                         ),
@@ -569,7 +645,10 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
                           ),
                         for (final entry in [
                           ...chats.entries.where((e) => e.key.startsWith('@')),
-                          ...chats.entries.where((e) => !e.key.startsWith('@')),
+                          if (widget.store is! WifiStore)
+                            ...chats.entries.where(
+                              (e) => !e.key.startsWith('@'),
+                            ),
                         ])
                           Padding(
                             padding: const EdgeInsets.only(bottom: 12),
@@ -611,6 +690,9 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
                   : Thread(
                       name: name,
                       messages: chats[name]!,
+                      onDelivered: widget.store is WifiStore
+                          ? () => refresh()
+                          : null,
                       deliver: name.startsWith('@')
                           ? (text) => widget.store!.send(
                               widget.user!,
@@ -694,10 +776,12 @@ class Thread extends StatefulWidget {
     required this.name,
     required this.messages,
     this.deliver,
+    this.onDelivered,
   });
   final String name;
   final List<Message> messages;
   final Future<void> Function(String)? deliver;
+  final VoidCallback? onDelivered;
   @override
   State<Thread> createState() => _ThreadState();
 }
@@ -733,6 +817,7 @@ class _ThreadState extends State<Thread> {
       if (!mounted) return;
     }
     setState(() => widget.messages.add(Message.sent(value)));
+    widget.onDelivered?.call();
     if (draft.text.trim() == value) draft.clear();
     if (scroll.hasClients) scroll.jumpTo(0);
   }
@@ -797,7 +882,9 @@ class _ThreadState extends State<Thread> {
                   backgroundColor: violet,
                   foregroundColor: Colors.white,
                 ),
-                tooltip: 'Send locally',
+                tooltip: widget.onDelivered == null
+                    ? 'Send locally'
+                    : 'Send message',
                 onPressed: sending ? null : send,
                 icon: const Icon(Icons.arrow_upward_rounded, size: 26),
               ),

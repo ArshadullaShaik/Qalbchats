@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'wifi_store.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'local_store.dart';
@@ -20,16 +24,47 @@ class _ContactsState extends State<Contacts> {
   final name = TextEditingController();
   Map<String, String> peers = {};
   bool busy = false;
+  StreamSubscription<void>? subscription;
+  String? match;
+  Future<void> search() async {
+    if (busy) return;
+    final input = name.text;
+    setState(() {
+      busy = true;
+      error = null;
+      match = null;
+    });
+    try {
+      await (widget.store as WifiStore).lookup(input);
+      if (mounted) setState(() => match = username(input));
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is LocalError
+              ? e.message
+              : 'Search unavailable. Check Wi-Fi.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   String? error;
 
   @override
   void initState() {
     super.initState();
+    final store = widget.store;
+    if (store is WifiStore) {
+      subscription = store.updates.listen((_) => refresh());
+    }
     refresh();
   }
 
   @override
   void dispose() {
+    subscription?.cancel();
     name.dispose();
     super.dispose();
   }
@@ -44,12 +79,15 @@ class _ContactsState extends State<Contacts> {
       if (action != null) await widget.store.change(widget.user, peer!, action);
       final result = await widget.store.contacts(widget.user);
       if (!mounted) return;
-      if (action == 'invite') name.clear();
+      if (action == 'invite') {
+        name.clear();
+        match = null;
+      }
       setState(() => peers = result);
     } on LocalError catch (e) {
       if (mounted) setState(() => error = e.message);
     } catch (_) {
-      if (mounted) setState(() => error = 'Couldn’t load local contacts.');
+      if (mounted) setState(() => error = 'Couldn’t load contacts. Try again.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -59,17 +97,26 @@ class _ContactsState extends State<Contacts> {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
     children: [
-      const Text(
-        'Invite by exact username',
-        style: TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
+      Text(
+        widget.store is WifiStore
+            ? 'Search by exact username'
+            : 'Invite by exact username',
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18),
       ),
       const SizedBox(height: 6),
-      const Text(
-        'Only local accounts with discovery turned on can receive invitations.',
+      Text(
+        widget.store is WifiStore
+            ? 'On the other phone, enable Wi-Fi test and Allow invitations in Account.'
+            : 'Only local accounts with discovery turned on can receive invitations.',
       ),
       const SizedBox(height: 14),
       TextField(
         controller: name,
+        onChanged: (_) => setState(() {
+          match = null;
+          error = null;
+        }),
+        onSubmitted: widget.store is WifiStore ? (_) => search() : null,
         enabled: !busy,
         autocorrect: false,
         enableSuggestions: false,
@@ -83,13 +130,32 @@ class _ContactsState extends State<Contacts> {
             borderSide: BorderSide.none,
             borderRadius: BorderRadius.circular(18),
           ),
-          suffixIcon: IconButton(
-            tooltip: 'Send invitation',
-            onPressed: busy ? null : () => refresh('invite', name.text),
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-          ),
+          suffixIcon: widget.store is WifiStore
+              ? IconButton(
+                  tooltip: 'Search',
+                  onPressed: busy ? null : search,
+                  icon: const Icon(Icons.search),
+                )
+              : IconButton(
+                  tooltip: 'Send invitation',
+                  onPressed: busy ? null : () => refresh('invite', name.text),
+                  icon: const Icon(Icons.person_add_alt_1_rounded),
+                ),
         ),
       ),
+      if (match != null && !peers.containsKey(match))
+        ListTile(
+          title: Text('@$match'),
+          trailing: TextButton(
+            onPressed: busy ? null : () => refresh('invite', match),
+            child: const Text('Invite'),
+          ),
+        ),
+      if (widget.store is WifiStore)
+        TextButton(
+          onPressed: busy ? null : () => refresh(),
+          child: const Text('Refresh contacts'),
+        ),
       if (error != null)
         Semantics(
           liveRegion: true,

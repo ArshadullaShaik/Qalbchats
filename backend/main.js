@@ -1,8 +1,10 @@
-const http = require('node:http');
-const { randomBytes, createHash } = require('node:crypto');
+const tls = process.env.QALB_TLS;
+const http = require(tls ? 'node:https' : 'node:http');
+const { readFileSync } = require('node:fs');
+const { randomBytes, createHash, randomUUID } = require('node:crypto');
 const { MongoClient } = require('mongodb');
 const { WebSocketServer, WebSocket } = require('ws');
-const { api, isUUID } = require('./handlers');
+const { api, isUUID, readJSON } = require('./handlers');
 
 const uri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/?directConnection=true&replicaSet=qalb';
 const client = new MongoClient(uri, { serverSelectionTimeoutMS: 5000, socketTimeoutMS: 5000 });
@@ -12,6 +14,7 @@ const listeners = new Map(); // user ID -> set of connected devices
 
 // Enforce uniqueness and expiry in MongoDB.
 async function createIndexes() {
+  await db.collection('users').createIndex({ name: 1 }, { unique: true, sparse: true });
   await db.collection('contacts').createIndex({ owner: 1, peer: 1 }, { unique: true });
   await db.collection('messages').createIndex({ owner: 1, peer: 1, id: 1 }, { unique: true });
   for (const name of ['sessions', 'messages']) {
@@ -33,18 +36,42 @@ async function issue(user) {
   await db.collection('sessions').insertOne({
     _id: digest(token), user, expires: new Date(Date.now() + 15 * 60_000),
   });
-  console.log(token);
+  return token;
 }
 
 // Shared by HTTP and WebSocket requests. Allow a burst of 20, then refill 10 per second.
 let credits = 20;
 let last = performance.now();
-async function authenticate(req) {
+function allowRequest() {
   const now = performance.now();
   credits = Math.min(20, credits + (now - last) / 100);
   last = now;
-  if (credits < 1) return { status: 429 };
+  if (credits < 1) return false;
   credits--;
+  return true;
+}
+
+// Development only. A random device credential binds a username to its first phone.
+async function device(req, res) {
+  const data = await readJSON(req);
+  const name = data?.name;
+  if (typeof name !== 'string' || !/^[a-z0-9_.]{1,30}$/.test(name) ||
+      name.startsWith('.') || name.endsWith('.') || name.includes('..') ||
+      ![data.secret, data.key].every(s => typeof s === 'string' && /^[A-Za-z0-9+/]{43}=$/.test(s))) {
+    return res.writeHead(400).end();
+  }
+  const user = await db.collection('users').findOneAndUpdate(
+    { name, credential: digest(data.secret), key: data.key },
+    { $setOnInsert: { _id: randomUUID(), created: new Date(), visible: false } },
+    { upsert: true, returnDocument: 'after' },
+  );
+  const token = await issue(user._id);
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+    id: user._id, token, visible: user.visible,
+  }));
+}
+
+async function authenticate(req) {
 
   const auth = req.headers.authorization || '';
   if (!auth.startsWith('Bearer ')) return { status: 401 };
@@ -58,6 +85,8 @@ async function authenticate(req) {
 async function serveHTTP(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
+    if (!allowRequest()) return res.writeHead(429).end();
+    if (tls && req.method === 'POST' && req.url === '/device') return await device(req, res);
     const session = await authenticate(req);
     if (session.status) return res.writeHead(session.status).end();
     await api(db, req, res, session.user, notify);
@@ -71,6 +100,7 @@ async function events(req, socket, head) {
   const reject = status => socket.end('HTTP/1.1 ' + status + ' ' + http.STATUS_CODES[status] + '\r\nConnection: close\r\n\r\n');
   socket.on('error', () => socket.destroy());
   try {
+    if (!allowRequest()) return reject(429);
     const { user, expires, status } = await authenticate(req);
     if (status) return reject(status);
     if (req.url !== '/events' || req.headers.origin) return reject(403);
@@ -107,14 +137,20 @@ async function main() {
   await client.connect();
   await createIndexes();
   if (process.argv[2] === 'issue') {
-    await issue(process.argv[3]);
+    console.log(await issue(process.argv[3]));
     return client.close();
   }
   if (process.argv.length !== 2) throw new Error('Usage: node main.js [issue USER_UUID]');
-  const server = http.createServer({ requestTimeout: 8000, maxHeaderSize: 8192 }, serveHTTP);
+  const config = { requestTimeout: 8000, maxHeaderSize: 8192 };
+  if (tls) {
+    config.cert = readFileSync(tls + '/cert.pem');
+    config.key = readFileSync(tls + '/key.pem');
+  }
+  const server = http.createServer(config, serveHTTP);
   server.on('upgrade', events);
   const port = Number(process.env.PORT || 8080);
-  server.listen(port, '127.0.0.1', () => console.log(`Qalb Node demo at http://127.0.0.1:${port}`));
+  const host = process.env.HOST || '127.0.0.1';
+  server.listen(port, host, () => console.log(`Qalb server running at ${tls ? 'https' : 'http'}://${host}:${server.address().port}`));
 }
 
 main().catch(async error => {

@@ -4,10 +4,11 @@ function isUUID(value) {
 
 // Check the envelope shape. Only the receiving device can verify the ciphertext.
 function valid({ id, type, body }) {
-  if (!isUUID(id) || ![2, 3].includes(type)) return false;
+  if (!isUUID(id) || ![2, 3, 4].includes(type)) return false;
   if (typeof body !== 'string' || body.length > 16384) return false;
   const bytes = Buffer.from(body, 'base64');
-  return bytes.length >= 64 && bytes[0] === 0x33 && bytes.toString('base64') === body;
+  const envelope = type === 4 ? bytes.length > 28 : bytes.length >= 64 && bytes[0] === 0x33;
+  return envelope && bytes.toString('base64') === body;
 }
 
 async function readJSON(req) {
@@ -35,7 +36,22 @@ async function api(db, req, res, user, notify) {
   if (req.method === 'GET' && (path === '/contacts' || path === '/inbox')) {
     return list(db, res, user, url.searchParams, path === '/inbox');
   }
-  const actions = ['/invite', '/accept', '/block', '/messages'];
+  if (req.method === 'POST' && path === '/discovery') {
+    const data = await readJSON(req);
+    if (typeof data?.visible !== 'boolean') return res.writeHead(400).end();
+    await db.collection('users').updateOne({ _id: user }, { $set: { visible: data.visible } });
+    return res.writeHead(204).end();
+  }
+  if (req.method === 'GET' && path === '/lookup') {
+    const name = url.searchParams.get('name');
+    if (!name) return res.writeHead(400).end();
+    const target = await db.collection('users').findOne({ name, visible: true });
+    if (!target || target._id === user || await db.collection('contacts').findOne({
+      owner: user, peer: target._id, state: 'blocked',
+    })) return res.writeHead(404).end();
+    return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: target._id }));
+  }
+  const actions = ['/decline', '/invite', '/accept', '/block', '/messages'];
   if (req.method !== 'POST' || !actions.includes(path)) return res.writeHead(404).end();
 
   const data = await readJSON(req);
@@ -55,7 +71,7 @@ async function api(db, req, res, user, notify) {
     if (error instanceof Conflict) return res.writeHead(409).end();
     throw error;
   }
-  if (path !== '/block') notify(data.peer);
+  notify(data.peer);
   res.writeHead(204).end();
 }
 
@@ -68,7 +84,9 @@ async function change(db, session, path, user, data) {
   const theirs = { owner: peer, peer: user };
 
   if (path === '/invite') {
-    const exists = await db.collection('users').findOne({ _id: peer }, { session });
+    const exists = await db.collection('users').findOne({
+      _id: peer, $or: [{ visible: true }, { name: { $exists: false } }],
+    }, { session });
     if (!exists) throw new Conflict();
     await contacts.insertMany([
       { ...mine, state: 'sent' },
@@ -94,7 +112,10 @@ async function change(db, session, path, user, data) {
 
   // Both users have a contact row. Only the recipient can accept.
   for (const [contact, prior] of [[mine, 'received'], [theirs, 'sent']]) {
-    if (path === '/accept') {
+    if (path === '/decline') {
+      const result = await contacts.deleteOne({ ...contact, state: prior }, { session });
+      if (!result.deletedCount) throw new Conflict();
+    } else if (path === '/accept') {
       const result = await contacts.updateOne(
         { ...contact, state: prior }, { $set: { state: 'accepted' } }, { session },
       );
@@ -107,6 +128,7 @@ async function change(db, session, path, user, data) {
 
 async function list(db, res, user, query, inbox) {
   for (const [key, value] of query) {
+    if (inbox && key === 'both' && value === '1' && query.getAll(key).length === 1) continue;
     const allowed = key === 'cursor' || (inbox && key === 'peer');
     if (!allowed || !isUUID(value) || query.getAll(key).length !== 1) {
       return res.writeHead(400).end();
@@ -119,7 +141,13 @@ async function list(db, res, user, query, inbox) {
     if (!peer || peer === user) return res.writeHead(400).end();
     const contact = await db.collection('contacts').findOne({ owner: user, peer, state: 'accepted' });
     if (!contact) return res.writeHead(403).end();
-    filter.peer = peer;
+    if (query.get('both') === '1') {
+      delete filter.owner;
+      filter.$or = [{owner: user, peer}, {owner: peer, peer: user}];
+      filter.type = 4;
+    } else {
+      filter.peer = peer;
+    }
     filter.expires = { $gt: new Date() };
   }
 
@@ -129,11 +157,25 @@ async function list(db, res, user, query, inbox) {
   const projection = inbox
     ? { _id: 0, id: 1, type: 1, body: 1, createdAt: 1 }
     : { _id: 0, peer: 1, state: 1 };
+  if (inbox && query.has('both')) projection.peer = 1;
   if (query.has('cursor')) filter[key] = { $gt: query.get('cursor') };
   const items = await collection.find(filter, { projection }).sort({ [key]: 1 }).limit(51).toArray();
   const page = { items: items.slice(0, 50) };
+  if (!inbox && page.items.length) {
+    const users = await db.collection('users').find(
+      { _id: { $in: page.items.map(item => item.peer) }, name: { $exists: true } },
+      { projection: { name: 1, key: 1 } },
+    ).toArray();
+    for (const item of page.items) {
+      const profile = users.find(u => u._id === item.peer);
+      if (profile) {
+        item.name = profile.name;
+        if (item.state === 'accepted') item.key = profile.key;
+      }
+    }
+  }
   if (items.length > 50) page.cursor = items[49][key];
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(page));
 }
 
-module.exports = { api, isUUID };
+module.exports = { api, isUUID, readJSON };

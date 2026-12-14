@@ -22,6 +22,8 @@ npm start
 
 Without `TEST_MONGO_URI`, the database and WebSocket test skips. It creates and drops only its own randomly named test database. The server defaults to database `qalb` on port 27017 and listens on `127.0.0.1:8080` unless configured otherwise.
 
+For a private Wi-Fi test, run `HOST=192.168.31.50 npm start` with your Mac's current Wi-Fi address. Use that address in client requests. Keep MongoDB on localhost and use fictional data while HTTP is unencrypted.
+
 ## Test identities
 
 In another terminal set the same `MONGO_URI`. Issue one 15-minute token per fictional user. The command creates the account if needed. Anyone with database access can issue credentials, so keep this development database private.
