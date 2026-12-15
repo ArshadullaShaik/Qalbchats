@@ -1,6 +1,6 @@
 # Qalb Chats
 
-Flutter prototype for Android and iOS. The demo inbox, [encryption experiment](#encryption-experiment) and [Node.js and MongoDB relay](backend/README.md) are separate. See [the build plan](PLAN.md).
+Flutter prototype for Android and iOS. The default inbox is local. A [Wi-Fi test build](backend/README.md#two-phone-test) uses the Node.js and MongoDB relay. The [Signal experiment](#encryption-experiment) is separate. See [the build plan](PLAN.md).
 
 ## Try the local demo
 

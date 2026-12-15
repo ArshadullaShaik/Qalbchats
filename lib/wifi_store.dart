@@ -17,10 +17,21 @@ class WifiStore extends LocalStore {
   final _random = Random.secure();
   final _exchange = X25519();
   final _cipher = AesGcm.with256bits();
-  late final _client = HttpClient(
-    context: SecurityContext(withTrustedRoots: false)
-      ..setTrustedCertificatesBytes(base64Decode(relayCert)),
-  )..connectionTimeout = const Duration(seconds: 5);
+  // Only the development relay's exact certificate is trusted.
+  late final _pin = ascii
+      .decode(base64Decode(relayCert))
+      .split('\n')
+      .where((line) => !line.startsWith('-----'))
+      .join()
+      .trim();
+  late final _client =
+      HttpClient(context: SecurityContext(withTrustedRoots: false))
+        ..connectionTimeout = const Duration(seconds: 5)
+        ..badCertificateCallback = (cert, host, port) =>
+            '$host:$port' == relayHost &&
+            base64Encode(cert.der) == _pin &&
+            DateTime.now().isAfter(cert.startValidity) &&
+            DateTime.now().isBefore(cert.endValidity);
   late final SimpleKeyPair _pair;
   late final Map<String, dynamic> _credentials;
   late String _id;
