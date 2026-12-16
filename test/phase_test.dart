@@ -296,7 +296,15 @@ void main() {
       await tap('Chats');
       expect(find.text('Mira'), findsNothing);
       expect(find.text('Unlock chats'), findsOneWidget);
-      await tap('Account');
+      if (const String.fromEnvironment('QALB_HOST').isNotEmpty) {
+        await tap('Unlock chats');
+        await t.tap(find.byTooltip('Contacts'));
+        await t.pumpAndSettle();
+        await tap('Open Wi-Fi test in Account');
+        expect(find.text('Wi-Fi test'), findsOneWidget);
+      } else {
+        await tap('Account');
+      }
       expect(find.text('@alice'), findsOneWidget);
       await tap('Sudoku chat shortcut');
       await tap('Turn off');

@@ -12,7 +12,9 @@ class Contacts extends StatefulWidget {
     required this.user,
     required this.store,
     required this.open,
+    this.openAccount,
   });
+  final VoidCallback? openAccount;
   final String user;
   final LocalStore store;
   final ValueChanged<String> open;
@@ -109,6 +111,14 @@ class _ContactsState extends State<Contacts> {
             ? 'On the other phone, enable Wi-Fi test and Allow invitations in Account.'
             : 'Only local accounts with discovery turned on can receive invitations.',
       ),
+      if (widget.store is! WifiStore &&
+          relayHost.isNotEmpty &&
+          widget.openAccount != null)
+        OutlinedButton.icon(
+          onPressed: widget.openAccount,
+          icon: const Icon(Icons.wifi),
+          label: const Text('Open Wi-Fi test in Account'),
+        ),
       const SizedBox(height: 14),
       TextField(
         controller: name,

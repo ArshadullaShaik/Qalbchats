@@ -202,6 +202,7 @@ class _QalbState extends State<Qalb> {
       return ChatGate(
         authenticate: widget.authenticate,
         promptOnOpen: promptOnOpen,
+        openAccount: () => navigate(2),
         user: name,
         store: wifi ?? store,
         navigation: navigation,
@@ -245,7 +246,7 @@ class _QalbState extends State<Qalb> {
                             child: SwitchListTile(
                               title: const Text('Wi-Fi test'),
                               subtitle: const Text(
-                                'Link this username to this phone for testing. Reconnect after signing in. Turning off disconnects and hides you.',
+                                'Turn this on to find other phones. Then enable Allow invitations so they can find you.',
                               ),
                               value: wifi != null,
                               onChanged: updating ? null : toggleWifi,
@@ -257,7 +258,11 @@ class _QalbState extends State<Qalb> {
                           child: SwitchListTile(
                             value: visible,
                             onChanged: updating ? null : discover,
-                            title: const Text('Allow invitations'),
+                            title: Text(
+                              wifi == null && relayHost.isNotEmpty
+                                  ? 'Allow local invitations'
+                                  : 'Allow invitations',
+                            ),
                             subtitle: Text(
                               wifi != null
                                   ? 'Allow exact username search on the test server.'
@@ -346,12 +351,14 @@ class ChatGate extends StatefulWidget {
     this.user,
     this.navigation,
     this.promptOnOpen = false,
+    this.openAccount,
   });
   final Future<bool> Function() authenticate;
   final LocalStore? store;
   final String? user;
   final Widget? navigation;
   final bool promptOnOpen;
+  final VoidCallback? openAccount;
   @override
   State<ChatGate> createState() => _ChatGateState();
 }
@@ -623,6 +630,7 @@ class _ChatGateState extends State<ChatGate> with WidgetsBindingObserver {
                       user: widget.user!,
                       store: widget.store!,
                       open: (peer) => refresh(peer),
+                      openAccount: widget.openAccount,
                     )
                   : name == null
                   ? ListView(
